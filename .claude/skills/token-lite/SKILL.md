@@ -35,6 +35,7 @@ Then give the user one line to paste into a new session: `Read <full path>/HANDO
 ## Other sessions
 
 - A message to an idle session makes it re-read its whole history. Send one complete message, not several. No "stand by" or "noted" messages.
+- To run many jobs from one conversation, use the `dispatcher` skill.
 - For a new job, prefer a new session with a short brief that names the files to read over an old session that happens to know the topic.
 - Queueing, collecting and renaming files do not need the largest model. Suggest Sonnet or Haiku when starting such a session; the user decides.
 - A side question that does not need the history belongs in a new session, not a fork: a fork carries all of it.
