@@ -19,6 +19,15 @@ The user talks only to you. You **brief, chase and report**. Everything worth re
 
 First use in a project: `D init`. Add `--add-dir <folder>` for other folders Antigravity must reach, and `--agy <path>` if the `agy` command is not found.
 
+## One dispatcher per episode
+
+One conversation runs one episode (or one comparable deliverable) from script to final cut, so what was decided in the script reaches the shots. Add `--ep <name>` to every job and use `D board --ep <name>`. All episodes share one project folder; the script then stops two dispatchers from taking the same resource.
+
+- `--needs <id,id>`: this job cannot start until those are `done`. Shots need the locked script or shot list.
+- `--uses gpu` (or `browser`, any word): only one running job may hold it.
+- Series rules (characters, style, naming) stay in the series file. A job quotes the lines it needs.
+- Script, outline or dialogue work: read `references/writing.md` first. It works differently.
+
 ## Start a job
 
 1. `D new <slug> --title "..."`, then fill in the job file. Keep one job to one batch (about 5 shots or items). Quote the user's own words for taste and rejections. "Accept when" must be checkable: "five fingers on S03 frames 20-60", not "looks good".
@@ -29,6 +38,7 @@ First use in a project: `D init`. Add `--add-dir <folder>` for other folders Ant
 |---|---|
 | Queueing, renaming, encoding, collecting files | `claude-haiku-5-5`, effort low |
 | Scripts, editing, prompts, browser steps | `claude-sonnet-5-6`, effort medium (default) |
+| Writing: ideas, outline, script | `claude-opus-5-6`, effort high |
 | Judging images, video or writing (QC) | `claude-opus-5-6`, effort medium, a new session that did not make the thing |
 | Image generation and jobs the user gives to Antigravity | Antigravity |
 

@@ -3,9 +3,10 @@
 
   dispatch.py --root PROJECT init [--agy PATH] [--add-dir DIR ...]
   dispatch.py --root PROJECT new SLUG --title T [--worker claude|anti] [--model M]
-  dispatch.py --root PROJECT board [--all]
+                           [--ep EP] [--needs ID,ID] [--uses gpu]
+  dispatch.py --root PROJECT board [--ep EP] [--all]
   dispatch.py --root PROJECT route ID            WAIT | REUSE <session> | FRESH | DONE
-  dispatch.py --root PROJECT set ID key=value... (status, session, model, worker, title)
+  dispatch.py --root PROJECT set ID key=value... (status, session, model, worker, title, ep, needs, uses)
   dispatch.py --root PROJECT anti-run ID [--resume] [--timeout SEC]
                                                  runs Antigravity (agy); start it in the background
 """
@@ -14,8 +15,9 @@ from datetime import datetime, timezone
 
 IDLE_MIN = 55          # the prompt cache lasts at most 60 minutes
 MAX_ROUNDS = 3         # rounds in one session before a fresh one is cheaper
+SETTABLE = ("status", "session", "model", "worker", "title", "ep", "needs", "uses")
 STATUS = ("todo", "running", "review", "rework", "handoff", "blocked", "done")
-KEYS = ("id", "title", "status", "worker", "model", "session", "round", "session_round", "active")
+KEYS = ("id", "ep", "title", "needs", "uses", "status", "worker", "model", "session", "round", "session_round", "active")
 
 TEMPLATE = """
 ## Goal
@@ -109,16 +111,35 @@ def idle(h):
     return (datetime.now(timezone.utc) - t).total_seconds() / 60
 
 
-def update(h, pairs):
+def split(v):
+    return [x for x in re.split(r"[,\s]+", v) if x]
+
+
+def check_start(st, h):
+    """Refuse to start before the jobs it needs are done, or while a shared resource is taken."""
+    for n in split(h["needs"]):
+        o, _ = st.load(n)
+        if o["status"] != "done":
+            die(f"{h['id']} not started: it needs {n}, which is {o['status']}", 5)
+    for f in os.listdir(st.jobs) if h["uses"] else []:
+        if f.endswith(".md") and f[:-3] != h["id"]:
+            o, _ = st.load(f[:-3])
+            both = set(split(o["uses"])) & set(split(h["uses"]))
+            if o["status"] == "running" and both:
+                die(f"{h['id']} not started: {o['id']} is using {', '.join(sorted(both))}", 5)
+
+
+def update(st, h, pairs):
     for p in pairs:
         k, eq, v = p.partition("=")
-        if not eq or k not in ("status", "session", "model", "worker", "title"):
-            die(f"Cannot set {p!r}. Allowed: status, session, model, worker, title")
+        if not eq or k not in SETTABLE:
+            die(f"Cannot set {p!r}. Allowed: " + ", ".join(SETTABLE))
         v = " ".join(v.split())
         if k == "status":
             if v not in STATUS:
                 die("status must be one of: " + ", ".join(STATUS))
             if v == "running" and h["status"] != "running":
+                check_start(st, h)
                 h["round"] = str(int(h["round"] or 0) + 1)
                 h["session_round"] = str(int(h["session_round"] or 0) + 1)
         if k == "session" and v != h["session"]:
@@ -165,7 +186,7 @@ def anti_run(st, a):
         cmd += ["--add-dir", d]
     if a.resume:
         cmd += ["--conversation", h["session"]]
-    update(h, ["worker=anti", "status=running"] + ([] if a.resume else ["session="]))
+    update(st, h, ["worker=anti", "status=running"] + ([] if a.resume else ["session="]))
     if not a.resume:
         h["session_round"] = "1"
     st.save(h, body)
@@ -185,7 +206,7 @@ def anti_run(st, a):
         reply = f.read()
     ok = code == 0 and reply.strip()
     h, body = st.load(a.id)                       # Antigravity has edited the body meanwhile
-    update(h, ["session=" + (conversation_id(reply) or h["session"]),
+    update(st, h, ["session=" + (conversation_id(reply) or h["session"]),
                "status=" + ("review" if ok else "blocked")])
     st.save(h, body)
     print(f"{'FINISHED' if ok else 'FAILED'}  {a.id}  exit {code}  log: {out}.json")
@@ -205,7 +226,9 @@ def main():
     p = s.add_parser("new"); p.add_argument("slug"); p.add_argument("--title", required=True)
     p.add_argument("--worker", choices=("claude", "anti"), default="claude")
     p.add_argument("--model", default="")
-    p = s.add_parser("board"); p.add_argument("--all", action="store_true")
+    for k in ("--ep", "--needs", "--uses"):
+        p.add_argument(k, default="")
+    p = s.add_parser("board"); p.add_argument("--all", action="store_true"); p.add_argument("--ep")
     p = s.add_parser("route"); p.add_argument("id")
     p = s.add_parser("set"); p.add_argument("id"); p.add_argument("pairs", nargs="+")
     p = s.add_parser("anti-run"); p.add_argument("id"); p.add_argument("--resume", action="store_true")
@@ -237,8 +260,10 @@ def main():
         n = 2
         while os.path.exists(os.path.join(st.jobs, jid + ".md")):
             jid, n = f"{base}-{n}", n + 1
+        for dep in split(a.needs):
+            st.path(dep)
         h = dict.fromkeys(KEYS, "")
-        h.update(id=jid, title=" ".join(a.title.split()), status="todo", worker=a.worker,
+        h.update(ep=a.ep.lower(), needs=",".join(split(a.needs)), uses=a.uses, id=jid, title=" ".join(a.title.split()), status="todo", worker=a.worker,
                  model=a.model or ("claude-sonnet-5-6" if a.worker == "claude" else ""),
                  round="0", session_round="0", active=now())
         st.save(h, TEMPLATE)
@@ -249,14 +274,17 @@ def main():
         for f in sorted(os.listdir(st.jobs)) if os.path.isdir(st.jobs) else []:
             if f.endswith(".md"):
                 h, body = st.load(f[:-3])
-                if a.all or h["status"] != "done":
+                if (a.all or h["status"] != "done") and (not a.ep or h["ep"] == a.ep.lower()):
                     rows.append((STATUS.index(h["status"]) if h["status"] in STATUS else 9, h, body))
         for _, h, body in sorted(rows, key=lambda r: (r[0], r[1]["id"])):
             i = idle(h)
             ago = "" if i is None else f"{i:.0f}m" if i < 120 else f"{i / 60:.0f}h"
-            print(f"{h['id']} | {h['status']} | {h['worker']} {h['model']} | round {h['round']} | {ago} ago | {h['title']}")
+            print(f"{h['id']} | {h['ep'] or '-'} | {h['status']} | {h['worker']} {h['model']} | round {h['round']} | {ago} ago | {h['title']}")
             q = first_line(body, "Questions for the user")
             nxt = first_line(body, "Next step")
+            wait = [n for n in split(h["needs"]) if st.load(n)[0]["status"] != "done"]
+            if wait and h["status"] != "done":
+                print("   waits for:", ", ".join(wait))
             if q:
                 print("   ASK USER:", q[:200])
             if nxt and h["status"] != "done":
@@ -284,7 +312,7 @@ def main():
 
     elif a.cmd == "set":
         h, body = st.load(a.id)
-        update(h, a.pairs)
+        update(st, h, a.pairs)
         st.save(h, body)
         print(f"{h['id']} | {h['status']} | round {h['round']} | session {h['session'] or '-'}")
 
