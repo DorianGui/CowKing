@@ -5,6 +5,7 @@
   dispatch.py --root PROJECT new SLUG --title T [--worker claude|anti] [--model M]
                            [--ep EP] [--needs ID,ID] [--uses gpu]
   dispatch.py --root PROJECT board [--ep EP] [--all]
+  dispatch.py --root PROJECT check-playbook      do the paths in dispatch/playbook.md still exist?
   dispatch.py --root PROJECT route ID            WAIT | REUSE <session> | FRESH | DONE
   dispatch.py --root PROJECT set ID key=value... (status, session, model, worker, title, ep, needs, uses)
   dispatch.py --root PROJECT anti-run ID [--resume] [--timeout SEC]
@@ -229,6 +230,7 @@ def main():
     for k in ("--ep", "--needs", "--uses"):
         p.add_argument(k, default="")
     p = s.add_parser("board"); p.add_argument("--all", action="store_true"); p.add_argument("--ep")
+    s.add_parser("check-playbook")
     p = s.add_parser("route"); p.add_argument("id")
     p = s.add_parser("set"); p.add_argument("id"); p.add_argument("pairs", nargs="+")
     p = s.add_parser("anti-run"); p.add_argument("id"); p.add_argument("--resume", action="store_true")
@@ -290,6 +292,21 @@ def main():
             if nxt and h["status"] != "done":
                 print("   next:", nxt[:160])
         print(f"{len(rows)} jobs. You are the dispatcher: brief, chase, report. Do not do the work here.")
+
+    elif a.cmd == "check-playbook":
+        pb = os.path.join(st.dir, "playbook.md")
+        if not os.path.exists(pb):
+            die("No dispatch/playbook.md yet. See references/playbook.md.")
+        with open(pb, encoding="utf-8-sig") as f:
+            text = f.read()
+        paths = sorted({m for m in re.findall(r"`([^`\n]+)`", text)
+                        if re.match(r"[A-Za-z]:[\\/]|/", m) and not re.search(r"[*<>|]", m)})
+        gone = [x for x in paths if not os.path.exists(x)]
+        for x in gone:
+            print("GONE", x)
+        print(f"{len(paths)} paths, {len(gone)} gone, {len(re.findall('MISSING', text))} marked MISSING, "
+              f"{len(re.findall('CONFLICT', text))} marked CONFLICT")
+        sys.exit(5 if gone or not paths else 0)
 
     elif a.cmd == "route":
         h, _ = st.load(a.id)

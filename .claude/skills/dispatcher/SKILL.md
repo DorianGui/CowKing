@@ -28,6 +28,10 @@ One conversation runs one episode (or one comparable deliverable) from script to
 - Series rules (characters, style, naming) stay in the series file. A job quotes the lines it needs.
 - Script, outline or dialogue work: read `references/writing.md` first. It works differently.
 
+## Playbook: use what the project already has
+
+`dispatch/playbook.md` maps each production step to the project's own files. If it does not exist, build it first: read `references/playbook.md`. When briefing a job, copy that step's paths and sections into "Read these"; do not retell or guess parameters. Run `D check-playbook` at the start of an episode.
+
 ## Start a job
 
 1. `D new <slug> --title "..."`, then fill in the job file. Keep one job to one batch (about 5 shots or items). Quote the user's own words for taste and rejections. "Accept when" must be checkable: "five fingers on S03 frames 20-60", not "looks good".
